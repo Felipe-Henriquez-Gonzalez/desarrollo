@@ -1,0 +1,78 @@
+---
+- name: Registrar servidores RHEL 9 y RHEL 10 en Red Hat
+  hosts: all
+  become: true
+  gather_facts: true
+
+  tasks:
+
+    - name: Validar sistema operativo soportado
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == "RedHat"
+          - ansible_facts['distribution_major_version'] in ["9", "10"]
+        fail_msg: "El sistema operativo no es RHEL 9 o RHEL 10."
+
+    - name: Validar credenciales proporcionadas
+      ansible.builtin.assert:
+        that:
+          - rhsm_username | default('') | length > 0
+          - rhsm_password | default('') | length > 0
+        fail_msg: "Debe proporcionar usuario y contraseña."
+      no_log: true
+
+    - name: Verificar instalación de subscription-manager
+      ansible.builtin.package:
+        name: subscription-manager
+        state: present
+
+    - name: Verificar si el servidor está registrado
+      ansible.builtin.command:
+        argv:
+          - subscription-manager
+          - identity
+      register: rhsm_status
+      changed_when: false
+      failed_when: false
+
+    - name: Registrar servidor en Red Hat
+      ansible.builtin.command:
+        argv:
+          - subscription-manager
+          - register
+          - "--username={{ rhsm_username }}"
+          - "--password={{ rhsm_password }}"
+          - "--serverurl=https://subscription.rhsm.redhat.com:443/subscription"
+          - "--baseurl=https://cdn.redhat.com"
+      when: rhsm_status.rc != 0
+      no_log: true
+
+    - name: Informar si el servidor ya estaba registrado
+      ansible.builtin.debug:
+        msg: "El servidor {{ inventory_hostname }} ya se encuentra registrado."
+      when: rhsm_status.rc == 0
+
+    - name: Verificar registro del servidor
+      ansible.builtin.command:
+        argv:
+          - subscription-manager
+          - identity
+      register: rhsm_identity
+      changed_when: false
+
+    - name: Mostrar información del registro
+      ansible.builtin.debug:
+        var: rhsm_identity.stdout_lines
+
+    - name: Obtener repositorios habilitados
+      ansible.builtin.command:
+        argv:
+          - subscription-manager
+          - repos
+          - --list-enabled
+      register: rhsm_repositories
+      changed_when: false
+
+    - name: Mostrar repositorios habilitados
+      ansible.builtin.debug:
+        var: rhsm_repositories.stdout_lines
